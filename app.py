@@ -7,6 +7,8 @@ import hashlib
 import psycopg2
 from datetime import datetime, timedelta
 
+from scripts.config_loader import get, get_llm_config, get_flask_config
+
 # 尝试导入数据库模块
 try:
     from scripts.database import prediction_db
@@ -28,19 +30,15 @@ except ImportError as e:
     print(f"导入AI预测器失败: {e}")
     AIFootballPredictor = None
 
+_flask_cfg = get_flask_config()
 app = Flask(__name__)
-app.secret_key = os.environ.get('SECRET_KEY', 'your-secret-key-change-in-production') # 在生产环境中务必设置一个强随机 SECRET_KEY
+app.secret_key = _flask_cfg["secret_key"]
 # Session/Cookie 配置，确保登录态可用
 app.config.update(
     SESSION_COOKIE_NAME='mp_session',
-    # 'None' 是为了支持跨站点请求（例如前端与后端域名不同），但要求 Secure=True (HTTPS)
-    # 如果前端和后端在同一个主域的不同子域（例如 app.example.com 和 api.example.com），
-    # 并且 SESSION_COOKIE_DOMAIN 设置为 '.example.com'，则 Cookie 会在子域间共享。
-    SESSION_COOKIE_SAMESITE=os.environ.get('SESSION_COOKIE_SAMESITE', 'None'),
+    SESSION_COOKIE_SAMESITE=_flask_cfg["session_cookie_samesite"],
     SESSION_COOKIE_SECURE=True, # 必须为 True，因为 SameSite=None
-    # 可选：通过环境变量设置 Cookie 域名（例如 .match-predict.vercel.app，注意开头的点）
-    # 如果不设置，则默认为当前请求的域名。在跨子域共享时才需要设置。
-    SESSION_COOKIE_DOMAIN=os.environ.get('SESSION_COOKIE_DOMAIN'),
+    SESSION_COOKIE_DOMAIN=_flask_cfg["session_cookie_domain"],
     PERMANENT_SESSION_LIFETIME=timedelta(days=7)
 )
 
@@ -87,16 +85,18 @@ def initialize_services():
     try:
         # 初始化AI预测器
         if AIFootballPredictor:
-            gemini_api_key = os.environ.get('GEMINI_API_KEY')
-            gemini_model = os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash-lite-preview-06-17')
-            
-            if not gemini_api_key:
-                app.logger.warning("GEMINI_API_KEY环境变量未设置，AI预测器将不可用")
+            llm_cfg = get_llm_config()
+
+            if not llm_cfg["api_key"]:
+                app.logger.warning("GEMINI_API_KEY未配置（环境变量或config.yaml），AI预测器将不可用")
                 ai_predictor = None
             else:
                 ai_predictor = AIFootballPredictor(
-                    api_key=gemini_api_key,
-                    model_name=gemini_model
+                    api_key=llm_cfg["api_key"],
+                    model_name=llm_cfg["model"],
+                    base_url=llm_cfg["base_url"],
+                    timeout=llm_cfg["timeout"],
+                    max_retries=llm_cfg["max_retries"],
                 )
                 app.logger.info("AI预测器初始化成功")
         else:
@@ -156,9 +156,9 @@ def session_debug():
 @app.route('/')
 def index():
     try:
-        # 将环境变量传递给前端
-        gemini_api_key = os.environ.get('GEMINI_API_KEY', '')
-        gemini_model = os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash-lite-preview-06-17')
+        # 将配置传递给前端
+        gemini_api_key = get("llm.gemini_api_key", '')
+        gemini_model = get("llm.gemini_model", 'gemini-2.5-flash-lite-preview-06-17')
         
         # 获取当前用户信息
         current_user = get_current_user()
@@ -425,18 +425,20 @@ def ai_predict():
         current_predictor = ai_predictor
         if not current_predictor:
             try:
-                gemini_api_key = os.environ.get('GEMINI_API_KEY')
-                gemini_model = os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash-lite-preview-06-17')
-                
-                if not gemini_api_key:
+                llm_cfg = get_llm_config()
+
+                if not llm_cfg["api_key"]:
                     return jsonify({
                         'success': False,
-                        'error': 'GEMINI_API_KEY环境变量未设置'
+                        'error': 'GEMINI_API_KEY未配置（环境变量或config.yaml）'
                     }), 500
-                    
+
                 current_predictor = AIFootballPredictor(
-                    api_key=gemini_api_key,
-                    model_name=gemini_model
+                    api_key=llm_cfg["api_key"],
+                    model_name=llm_cfg["model"],
+                    base_url=llm_cfg["base_url"],
+                    timeout=llm_cfg["timeout"],
+                    max_retries=llm_cfg["max_retries"],
                 )
                 app.logger.info("临时创建AI预测器")
             except Exception as e:
@@ -770,7 +772,7 @@ def login():
                     session_cookie_val = serializer.dumps(dict(session))
                     resp.set_cookie(app.config.get('SESSION_COOKIE_NAME', 'mp_session'),
                                     session_cookie_val,
-                                    samesite=os.environ.get('SESSION_COOKIE_SAMESITE', 'None'),
+                                    samesite=app.config.get('SESSION_COOKIE_SAMESITE', 'None'),
                                     secure=True,
                                     httponly=True,
                                     domain=app.config.get('SESSION_COOKIE_DOMAIN'))

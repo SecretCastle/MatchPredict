@@ -30,10 +30,14 @@ class SimpleMatchAnalysis:
     away_odds: float
 
 class AIFootballPredictor:
-    def __init__(self, api_key: str, model_name: str = "gemini-2.0-flash-exp"):
+    def __init__(self, api_key: str, model_name: str = "gemini-2.5-flash-lite-preview-06-17",
+                 base_url: str = "https://generativelanguage.googleapis.com/v1beta/models",
+                 timeout: int = 30, max_retries: int = 3):
         self.api_key = api_key
         self.model_name = model_name
-        self.base_url = "https://generativelanguage.googleapis.com/v1beta/models"
+        self.base_url = base_url
+        self.timeout = timeout
+        self.max_retries = max_retries
         
     def analyze_matches(self, matches: List[Dict[str, Any]]) -> List[SimpleMatchAnalysis]:
         """分析比赛列表，为每场比赛生成独立的AI分析"""
@@ -160,18 +164,18 @@ class AIFootballPredictor:
             }
         }
         
-        max_retries = 3
+        max_retries = self.max_retries
         base_delay = 1
-        
+
         for attempt in range(max_retries):
             try:
                 logger.info(f"调用Gemini API (尝试 {attempt + 1}/{max_retries})")
-                
+
                 response = requests.post(
-                    url, 
-                    headers=headers, 
-                    json=payload, 
-                    timeout=30
+                    url,
+                    headers=headers,
+                    json=payload,
+                    timeout=self.timeout
                 )
                 
                 logger.info(f"API响应状态码: {response.status_code}")
@@ -219,12 +223,18 @@ class AIFootballPredictor:
 # 使用示例
 if __name__ == "__main__":
     # 初始化预测器
-    import os
-    api_key = os.environ.get('GEMINI_API_KEY')
-    if not api_key:
-        print("请设置GEMINI_API_KEY环境变量")
+    from scripts.config_loader import get_llm_config
+    llm_cfg = get_llm_config()
+    if not llm_cfg["api_key"]:
+        print("请在config.yaml或环境变量GEMINI_API_KEY中配置API密钥")
         exit(1)
-    predictor = AIFootballPredictor(api_key)
+    predictor = AIFootballPredictor(
+        api_key=llm_cfg["api_key"],
+        model_name=llm_cfg["model"],
+        base_url=llm_cfg["base_url"],
+        timeout=llm_cfg["timeout"],
+        max_retries=llm_cfg["max_retries"],
+    )
     
     # 示例比赛数据
     sample_match = {

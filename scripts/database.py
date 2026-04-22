@@ -14,22 +14,17 @@ from typing import Dict, Any, Optional, List
 import json
 import contextlib # 导入 contextlib
 
+from scripts.config_loader import get_db_config
+
 # 配置日志
 logger = logging.getLogger(__name__)
 
 class PredictionDatabase:
     """预测结果数据库管理"""
-    
+
     def __init__(self):
         logger.info("正在初始化数据库连接参数...")
-        self.connection_params = {
-            "host": os.getenv("DB_HOST", "dbprovider.ap-southeast-1.clawcloudrun.com"),
-            "port": int(os.getenv("DB_PORT", "49674")),
-            "database": os.getenv("DB_NAME", "postgres"),
-            "user": os.getenv("DB_USER", "postgres"),
-            "password": os.getenv("DB_PASS", "sbdx497p"), # 请务必在线上环境中设置此环境变量
-            "sslmode": "prefer"
-        }
+        self.connection_params = get_db_config()
         # self.init_tables() # 移除此行，数据库表的初始化应手动触发
     
     @contextlib.contextmanager
